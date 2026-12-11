@@ -8,7 +8,7 @@ Disposable public factory acceptance repository for automated provisioning and P
 Deliver the approved product scope.
 # Capabilities
 Planned scope: Disposable public factory acceptance repository for automated provisioning and PR validation
-# Deliberate acceptance failure
+# Boundaries
 No implementation before applicable approval; no secrets or unapproved production changes. Codex must not approve or merge PRs.
 # Continuation
 Inspect live issues, PRs and exact-head CI; update status and handover.
