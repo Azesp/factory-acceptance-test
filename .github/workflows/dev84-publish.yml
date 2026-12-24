@@ -1,0 +1,56 @@
+name: DEV-84-06 isolated publisher
+on:
+  workflow_run:
+    workflows: [DEV-84-06 synthetic evidence]
+    types: [completed]
+    branches: [codex/2-publisher-synthetic]
+permissions: {}
+jobs:
+  scope:
+    if: >-
+      github.repository == 'Azesp/factory-acceptance-test' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/dev84-source.yml' &&
+      github.event.workflow_run.pull_requests[0].number == 3
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the exact synthetic PR, base, attempt and approved time window
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os
+          from pathlib import Path
+          run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+          pr, = run["pull_requests"]
+          allowed = {
+              "86a5b7e61c132f30ac8e59c577e819ce3e694a10": 2,  # pass
+              "5025175eaa00ff69739f8c070994c9eba614403f": 1,  # update
+              "374cac97b60e77f4fc0a9ba1bda1b467b289b43b": 1,  # failure
+              "a2be67d80d43ede30ae4c7b015a6e54ebc10f3f9": 1,  # missing
+              "8bb455453807d07401b12fe098d0015ea12de1e6": 1,  # invalid
+              "8b90b12e408d457745aab0ff5069c227c1d403e0": 1,  # recovery
+          }
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          if not ("2026-12-24T04:15:00Z" <= now < "2026-12-24T06:10:00Z"):
+              raise SystemExit("Outside validation window")
+          if (pr["base"]["ref"] != "main" or pr["base"]["sha"] != os.environ["GITHUB_SHA"]
+                  or pr["head"]["sha"] != run["head_sha"]
+                  or run["head_branch"] != "codex/2-publisher-synthetic"
+                  or not 1 <= run["run_attempt"] <= allowed.get(run["head_sha"], 0)
+                  or int(os.environ["GITHUB_RUN_ATTEMPT"]) > (2 if "5025175eaa00ff69739f8c070994c9eba614403f" == run["head_sha"] and run["run_attempt"] == 1 else 1)):
+              raise SystemExit("Outside approved fixture scope")
+          PY
+  publish:
+    needs: scope
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    uses: Azesp/devops/.github/workflows/publish-quality-comment.yml@82eead83f463ea5c840591771e9a9b6812bd1ada
+    with:
+      source-workflow: DEV-84-06 synthetic evidence
+      source-workflow-path: .github/workflows/dev84-source.yml
+      expected-categories: build test code-quality coverage dependency-security sbom knowledge
