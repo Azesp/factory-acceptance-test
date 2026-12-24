@@ -1,0 +1,54 @@
+name: DEV-84-06 synthetic evidence
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.repository == 'Azesp/factory-acceptance-test' && github.head_ref == 'codex/2-publisher-synthetic' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate synthetic evidence without checkout
+        id: fixture
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          env = os.environ
+          pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+          mode = pr["title"].split(" ", 1)[0]
+          if mode not in ("pass", "update", "failure", "missing", "invalid", "recovery"):
+              raise SystemExit("Unknown synthetic case")
+          good = mode != "failure"
+          run = env["GITHUB_RUN_ID"]
+          reports = []
+          for category in "build test code-quality coverage dependency-security sbom knowledge".split():
+              passed = good or category != "test"
+              reports.append(dict(schemaVersion="1.0", category=category, runId=run,
+                  status="passed" if passed else "failed", durationMs=2 if mode=="update" else 1,
+                  tool=dict(name="Synthetic",version="1.0"), qualityGate=dict(passed=passed),
+                  summary=dict(total=1, passed=int(passed), failed=int(not passed), skipped=0, warnings=0),
+                  findings=[], artifacts=[]))
+          summary = dict(schemaVersion="1.0", identityVersion=1, repository=env["GITHUB_REPOSITORY"],
+              sha=env["GITHUB_SHA"], prHead=pr["head"]["sha"], runId=run,
+              attempt="0" if mode=="invalid" else env["GITHUB_RUN_ATTEMPT"],
+              passed=good, missing=[], reports=reports)
+          if mode != "missing":
+              Path("summary.json").write_text(json.dumps(summary))
+          with open(env["GITHUB_OUTPUT"], "a") as output:
+              print("mode=" + mode, file=output)
+          print(mode, run, env["GITHUB_RUN_ATTEMPT"], summary["prHead"], summary["sha"])
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.fixture.outputs.mode != 'missing' && steps.fixture.outcome == 'success'
+        with:
+          name: consolidated-quality-${{ github.run_attempt }}
+          path: summary.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Keep the deliberate test failure red
+        if: steps.fixture.outputs.mode == 'failure'
+        run: exit 1
